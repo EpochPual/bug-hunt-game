@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bug Hunt — Ship It or Skip It?</title>
+<!--
+  Bug Hunt — Ship It or Skip It?
+  Cloud9 x JetBrains Hackathon 2026 · Category 3 (Event Mini Game)
+  Zero dependencies. Open this file in any modern browser to play.
+  Built for a booth queue: one click to start, 60 seconds a run,
+  clean reset between players, local leaderboard works offline.
+-->
+<style>
+  :root{
+    --ink:#0b1020; --panel:#121a33; --panel2:#182242; --line:#26325e;
+    --blue:#2f7bff; --cyan:#39d5f0; --gold:#ffc53d; --red:#ff5a6e;
+    --green:#3ddc97; --text:#eef2ff; --muted:#93a3cf;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{
+    font-family:"Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    background:
+      radial-gradient(900px 500px at 85% -10%, rgba(47,123,255,.28), transparent 60%),
+      radial-gradient(700px 420px at -10% 110%, rgba(57,213,240,.16), transparent 60%),
+      var(--ink);
+    color:var(--text); min-height:100vh; display:flex; flex-direction:column; align-items:center;
+    padding:20px 16px 28px; user-select:none; -webkit-user-select:none;
+  }
+  header{width:min(980px,100%); display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap;}
+  .brand .kicker{font-size:12px; letter-spacing:.32em; color:var(--cyan); font-weight:700;}
+  .brand h1{font-size:clamp(34px,6vw,56px); line-height:.95; font-weight:900; letter-spacing:-.01em;}
+  .brand h1 .accent{color:var(--blue);}
+  .brand .tag{color:var(--muted); margin-top:6px; font-size:15px;}
+  .qa-badge{border:1px solid var(--line); background:rgba(18,26,51,.8); border-radius:10px; padding:10px 14px; font-size:13px; color:var(--muted); line-height:1.5;}
+  .qa-badge b{color:var(--text);}
+  main{width:min(980px,100%); margin-top:16px;}
+  .hud{display:grid; grid-template-columns:repeat(5,1fr); gap:10px; margin-bottom:12px;}
+  .stat{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 14px;}
+  .stat .label{font-size:11px; letter-spacing:.18em; color:var(--muted); font-weight:700;}
+  .stat .value{font-size:28px; font-weight:800; line-height:1.15; font-variant-numeric:tabular-nums;}
+  .stat.warn .value{color:var(--red);}
+  .stat .value.combo-hot{color:var(--gold);}
+  #timerbar-wrap{height:8px; background:var(--panel2); border-radius:99px; overflow:hidden; margin-bottom:12px; border:1px solid var(--line);}
+  #timerbar{height:100%; width:100%; background:linear-gradient(90deg,var(--blue),var(--cyan)); border-radius:99px; transition:width .12s linear;}
+  #timerbar.low{background:linear-gradient(90deg,var(--red),#ff9a5a);}
+  #stage{position:relative; background:linear-gradient(180deg,#16224a 0%,#101a3a 55%,#0d1530 100%);
+    border:1px solid var(--line); border-radius:16px; padding:18px; min-height:430px;}
+  #stage .skyline{position:absolute; inset:auto 0 0 0; height:54px; pointer-events:none; opacity:.5;
+    background:repeating-linear-gradient(90deg,transparent 0 46px, rgba(57,213,240,.14) 46px 48px);}
+  #grid{display:grid; gap:12px; position:relative; z-index:1;}
+  .tile{position:relative; aspect-ratio:1/1; border:1px solid var(--line); border-radius:14px;
+    background:linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.015));
+    cursor:pointer; display:flex; align-items:center; justify-content:center; padding:12%;
+    transition:transform .08s ease, border-color .12s ease, background .12s ease;}
+  .tile:hover{border-color:var(--blue); transform:translateY(-2px);}
+  .tile:focus-visible{outline:3px solid var(--cyan); outline-offset:2px;}
+  .tile svg{width:100%; height:100%; pointer-events:none; overflow:visible;}
+  .tile.found{border-color:var(--green); background:rgba(61,220,151,.14); cursor:default;}
+  .tile.found::after{content:"FIXED"; position:absolute; top:6px; right:8px; font-size:10px; font-weight:800; letter-spacing:.14em; color:var(--green);}
+  .tile.miss{animation:shake .3s ease; border-color:var(--red);}
+  .tile.hint{animation:hintpulse .5s ease 2; border-color:var(--gold);}
+  @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+  @keyframes hintpulse{0%,100%{box-shadow:0 0 0 0 rgba(255,197,61,0)}50%{box-shadow:0 0 0 6px rgba(255,197,61,.45)}}
+  .float-score{position:absolute; z-index:5; font-weight:900; font-size:22px; color:var(--gold);
+    pointer-events:none; animation:floatup .9s ease forwards; text-shadow:0 2px 10px rgba(0,0,0,.6);}
+  @keyframes floatup{to{transform:translateY(-46px); opacity:0;}}
+  #toast{min-height:30px; margin-top:12px; font-size:15px; color:var(--muted);}
+  #toast b{color:var(--text);}
+  #toast .sev{font-weight:800; padding:1px 8px; border-radius:99px; font-size:12px; letter-spacing:.08em;}
+  .sev-p0{background:rgba(255,90,110,.2); color:#ff8b99;} .sev-p1{background:rgba(255,197,61,.18); color:var(--gold);}
+  .sev-p2{background:rgba(57,213,240,.16); color:var(--cyan);} .sev-p3{background:rgba(147,163,207,.18); color:var(--muted);}
+  .controls{display:flex; gap:10px; flex-wrap:wrap; margin-top:6px;}
+  button{font:inherit; font-weight:800; border-radius:12px; border:1px solid var(--line);
+    background:var(--panel2); color:var(--text); padding:13px 22px; cursor:pointer; font-size:16px;}
+  button:hover{border-color:var(--blue);}
+  button.primary{background:var(--blue); border-color:var(--blue); color:#fff; font-size:18px; padding:14px 30px;}
+  button.primary:hover{background:#1f6bf0;}
+  button:disabled{opacity:.45; cursor:default;}
+  .overlay{position:fixed; inset:0; background:rgba(6,9,20,.82); display:flex; align-items:center; justify-content:center; z-index:20; padding:18px;}
+  .overlay[hidden]{display:none;}
+  .card{width:min(560px,100%); background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:30px 32px; text-align:center;}
+  .card h2{font-size:34px; font-weight:900; line-height:1.05;}
+  .card p{color:var(--muted); line-height:1.6; margin:12px 0;}
+  .card .rules{text-align:left; margin:16px auto; max-width:440px; line-height:1.75; color:var(--muted); font-size:15px;}
+  .card .rules b{color:var(--text);}
+  .grade{font-size:96px; font-weight:900; line-height:1; color:var(--gold);}
+  .final-score{font-size:22px; font-weight:800; margin-top:6px;}
+  .verdict{font-size:17px; color:var(--cyan); font-weight:700;}
+  #name-row{display:flex; gap:8px; justify-content:center; margin:16px 0 4px;}
+  #player-name{font:inherit; font-weight:700; background:var(--ink); color:var(--text);
+    border:1px solid var(--line); border-radius:10px; padding:12px 14px; width:210px; text-align:center; text-transform:uppercase;}
+  #leaderboard{margin:16px auto 4px; max-width:380px; text-align:left;}
+  #leaderboard h3{font-size:12px; letter-spacing:.24em; color:var(--muted); margin-bottom:8px; text-align:center;}
+  #leaderboard ol{list-style:none;}
+  #leaderboard li{display:flex; justify-content:space-between; padding:7px 12px; border-radius:8px; font-variant-numeric:tabular-nums;}
+  #leaderboard li:nth-child(odd){background:rgba(255,255,255,.04);}
+  #leaderboard li.me{outline:1px solid var(--gold); color:var(--gold); font-weight:800;}
+  footer{width:min(980px,100%); margin-top:16px; color:var(--muted); font-size:13px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;}
+  @media (max-width:640px){ .hud{grid-template-columns:repeat(3,1fr);} .stat .value{font-size:22px;} #stage{padding:12px; min-height:340px;} }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="kicker">QA BOOTH CHALLENGE</div>
+    <h1>BUG <span class="accent">HUNT</span></h1>
+    <div class="tag">Ship it or skip it? Find every glitch before the build goes live.</div>
+  </div>
+  <div class="qa-badge">You are the <b>QA tester</b>.<br>60 seconds. Click the anomalies.<br>Wrong clicks cost <b>3 seconds</b>.</div>
+</header>
+
+<main>
+  <div class="hud" aria-live="polite">
+    <div class="stat" id="stat-time"><div class="label">TIME</div><div class="value" id="hud-time">60</div></div>
+    <div class="stat"><div class="label">SCORE</div><div class="value" id="hud-score">0</div></div>
+    <div class="stat"><div class="label">COMBO</div><div class="value" id="hud-combo">×1</div></div>
+    <div class="stat"><div class="label">LEVEL</div><div class="value" id="hud-level">1</div></div>
+    <div class="stat"><div class="label">BUGS</div><div class="value" id="hud-bugs">0/0</div></div>
+  </div>
+  <div id="timerbar-wrap"><div id="timerbar"></div></div>
+
+  <section id="stage" aria-label="Game scene">
+    <div class="skyline"></div>
+    <div id="grid"></div>
+  </section>
+  <div id="toast">Press <b>Start shift</b> when you are ready, tester.</div>
+
+  <div class="controls">
+    <button class="primary" id="btn-start">▶ Start shift</button>
+    <button id="btn-hint" disabled>Hint (−50 pts)</button>
+    <button id="btn-sound" aria-pressed="true">Sound: on</button>
+  </div>
+</main>
+
+<footer>
+  <span>Mouse or touch. One run ≈ 60 seconds. Leaderboard is stored locally — no Wi-Fi needed.</span>
+  <span>Original art &amp; code. No game assets were harmed.</span>
+</footer>
+
+<div class="overlay" id="overlay-start">
+  <div class="card">
+    <h2>Release day.<br>One build. Zero mercy.</h2>
+    <p>The build ships in 60 seconds — unless you find the bugs first.
+       Every scene hides glitches a real QA tester would file.</p>
+    <div class="rules">
+      <div>🔍 <b>Click the anomalies</b> — floating props, glitch textures, ghost models, stretched assets…</div>
+      <div>⏱ <b>Wrong click: −3 seconds</b> and your combo resets.</div>
+      <div>🔥 <b>Chain finds</b> to raise your combo multiplier, up to ×5.</div>
+      <div>⬆ <b>Clear a level</b> for +5 seconds. Bugs get subtler every level.</div>
+    </div>
+    <button class="primary" id="btn-start2">Start the hunt</button>
+  </div>
+</div>
+
+<div class="overlay" id="overlay-end" hidden>
+  <div class="card">
+    <div class="grade" id="end-grade">S</div>
+    <div class="verdict" id="end-verdict">Ship it.</div>
+    <div class="final-score" id="end-score">0 pts</div>
+    <p id="end-summary"></p>
+    <div id="name-row">
+      <input id="player-name" maxlength="10" placeholder="YOUR TAG" autocomplete="off">
+      <button id="btn-save">Save score</button>
+    </div>
+    <div id="leaderboard"><h3>BOOTH LEADERBOARD</h3><ol id="lb-list"></ol></div>
+    <p style="margin-top:16px"><button class="primary" id="btn-again">Next tester →</button></p>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ============ Pure scoring logic (unit-tested) ============ */
+// __PURE_START__
+const SEVERITY = [
+  { tag:"P0", label:"Blocker", points:300 },
+  { tag:"P1", label:"Major",   points:200 },
+  { tag:"P2", label:"Minor",   points:120 },
+  { tag:"P3", label:"Cosmetic",points:60  },
+];
+function comboMultiplier(combo){ return Math.min(5, 1 + Math.floor(combo / 3)); }
+function bugScore(severityIndex, combo){
+  return SEVERITY[severityIndex].points * comboMultiplier(combo);
+}
+function gradeFor(score, accuracy){
+  if (score >= 4000 && accuracy >= 0.8) return { grade:"S", verdict:"Ship it. Flawless QA." };
+  if (score >= 2600) return { grade:"A", verdict:"Ship it — with a hotfix list." };
+  if (score >= 1500) return { grade:"B", verdict:"Ship it… after one more pass." };
+  if (score >= 700)  return { grade:"C", verdict:"Delay the launch. More testing!" };
+  return { grade:"D", verdict:"Do NOT ship. The build is haunted." };
+}
+function levelConfig(level){
+  return {
+    cols: Math.min(7, 4 + level),          // 5 → 7 columns
+    rows: 4,
+    bugs: Math.min(8, 2 + level),          // 3 → 8 bugs
+    subtlety: Math.min(1, 0.25 + level * 0.15), // mutations get sneakier
+  };
+}
+// __PURE_END__
+
+/* ============ Original SVG entities ============ */
+const PALETTES = [
+  { main:"#2f7bff", alt:"#39d5f0" }, { main:"#ffc53d", alt:"#ff9a5a" },
+  { main:"#3ddc97", alt:"#1f9d6c" }, { main:"#ff5a6e", alt:"#c93a4e" },
+  { main:"#9b7bff", alt:"#6a4de0" }, { main:"#eef2ff", alt:"#93a3cf" },
+];
+function entitySVG(kind, p){
+  const m = p.main, a = p.alt;
+  const shapes = {
+    crate:`<rect x="18" y="26" width="64" height="58" rx="6" fill="${m}"/><path d="M18 40h64M18 70h64M50 26v58" stroke="${a}" stroke-width="5"/><circle cx="50" cy="55" r="7" fill="${a}"/>`,
+    hero:`<circle cx="50" cy="30" r="16" fill="${m}"/><rect x="34" y="48" width="32" height="34" rx="10" fill="${a}"/><circle cx="44" cy="28" r="3" fill="#0b1020"/><circle cx="56" cy="28" r="3" fill="#0b1020"/><path d="M42 38q8 6 16 0" stroke="#0b1020" stroke-width="3" fill="none" stroke-linecap="round"/>`,
+    coin:`<circle cx="50" cy="50" r="32" fill="${m}"/><circle cx="50" cy="50" r="23" fill="none" stroke="${a}" stroke-width="5"/><path d="M50 36v28M41 43q9-7 18 0M41 57q9 7 18 0" stroke="${a}" stroke-width="5" fill="none" stroke-linecap="round"/>`,
+    flag:`<rect x="30" y="14" width="6" height="72" rx="3" fill="${a}"/><path d="M36 16h44l-12 14 12 14H36z" fill="${m}"/>`,
+    tree:`<path d="M50 10l26 44H60l20 28H20l20-28H24z" fill="${m}"/><rect x="44" y="80" width="12" height="12" fill="${a}"/>`,
+    slime:`<path d="M16 78q0-44 34-44t34 44z" fill="${m}"/><circle cx="38" cy="58" r="5" fill="#0b1020"/><circle cx="62" cy="58" r="5" fill="#0b1020"/><ellipse cx="50" cy="72" rx="8" ry="5" fill="${a}"/>`,
+    trophy:`<path d="M32 16h36v18a18 18 0 0 1-36 0z" fill="${m}"/><path d="M32 22H18a14 14 0 0 0 16 14M68 22h14a14 14 0 0 1-16 14" stroke="${a}" stroke-width="6" fill="none"/><rect x="45" y="52" width="10" height="16" fill="${a}"/><rect x="32" y="68" width="36" height="10" rx="3" fill="${m}"/>`,
+    portal:`<ellipse cx="50" cy="50" rx="26" ry="38" fill="none" stroke="${m}" stroke-width="8"/><ellipse cx="50" cy="50" rx="13" ry="24" fill="${a}" opacity=".55"/>`,
+    robot:`<rect x="26" y="30" width="48" height="42" rx="10" fill="${m}"/><rect x="47" y="14" width="6" height="16" fill="${a}"/><circle cx="50" cy="12" r="6" fill="${a}"/><circle cx="40" cy="48" r="5" fill="#0b1020"/><circle cx="60" cy="48" r="5" fill="#0b1020"/><rect x="40" y="62" width="20" height="5" rx="2" fill="#0b1020"/>`,
+    gem:`<path d="M50 88L18 40l14-22h36l14 22z" fill="${m}"/><path d="M18 40h64M32 18l18 22 18-22M50 40v48" stroke="${a}" stroke-width="4" fill="none"/>`,
+  };
+  return `<svg viewBox="0 0 100 100" aria-hidden="true">${shapes[kind]}</svg>`;
+}
+const KINDS = ["crate","hero","coin","flag","tree","slime","trophy","portal","robot","gem"];
+
+/* Bug mutations: each returns {style, report, severity} */
+const MUTATIONS = [
+  { name:"Floating prop — no collision under it", sev:1,
+    apply:s=>{ s.transform="translateY(-16%)"; s.filter="drop-shadow(0 16px 6px rgba(0,0,0,.45))"; } },
+  { name:"Upside-down asset in the scene", sev:2,
+    kinds:["hero","flag","tree","slime","trophy","robot","gem"],
+    apply:s=>{ s.transform="rotate(180deg)"; } },
+  { name:"Inverted texture — colours flipped negative", sev:2,
+    apply:s=>{ s.filter="invert(1) hue-rotate(180deg)"; } },
+  { name:"Glitch texture — UVs are scrambled", sev:0,
+    apply:s=>{ s.clipPath="polygon(0 0,100% 6%,92% 34%,100% 58%,88% 100%,4% 94%,10% 60%,0 38%)";
+                s.filter="saturate(2.2) contrast(1.3)"; s.transform="skewX(-7deg)"; } },
+  { name:"Stretched asset — aspect ratio broken", sev:3,
+    apply:s=>{ s.transform="scale(1.4,0.72)"; } },
+  { name:"Oversized hitbox visual — scaled 1.45×", sev:1,
+    apply:s=>{ s.transform="scale(1.45)"; } },
+  { name:"Missing texture — renders as a ghost", sev:0,
+    apply:s=>{ s.opacity="0.32"; s.filter="grayscale(1) brightness(1.7)"; } },
+  { name:"Tilted spawn — rotation not reset", sev:3,
+    apply:s=>{ s.transform="rotate(24deg)"; } },
+];
+
+/* ============ Game state ============ */
+const $ = id => document.getElementById(id);
+const state = { playing:false, transitioning:false, generation:0, time:60, score:0, combo:0, level:1,
+                found:0, totalBugs:0, clicks:0, hits:0, timer:null, sound:true, saved:false };
+let audioCtx = null;
+function beep(freq, dur=0.09, type="square", gain=0.05){
+  if (!state.sound) return;
+  try{
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(gain, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+    o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + dur);
+  }catch(e){ /* audio is optional at a booth */ }
+}
+const rand = n => Math.floor(Math.random() * n);
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=rand(i+1); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+
+function buildLevel(){
+  const cfg = levelConfig(state.level);
+  const grid = $("grid");
+  grid.style.gridTemplateColumns = `repeat(${cfg.cols}, 1fr)`;
+  grid.innerHTML = "";
+  const cells = cfg.cols * cfg.rows;
+  const bugIdx = new Set(shuffle([...Array(cells).keys()]).slice(0, cfg.bugs));
+  state.totalBugs = cfg.bugs; state.found = 0;
+  for (let i = 0; i < cells; i++){
+    const kind = KINDS[rand(KINDS.length)];
+    const pal = PALETTES[rand(PALETTES.length)];
+    const tile = document.createElement("button");
+    tile.className = "tile"; tile.type = "button";
+    tile.setAttribute("aria-label", "Scene object " + (i + 1));
+    tile.innerHTML = entitySVG(kind, pal);
+    const svg = tile.querySelector("svg");
+    /* harmless variation so the scene does not look stamped */
+    const wobble = (Math.random() * 6 - 3).toFixed(1);
+    svg.style.transform = `rotate(${wobble}deg) scale(${(0.92 + Math.random() * 0.12).toFixed(2)})`;
+    if (bugIdx.has(i)){
+      const eligible = MUTATIONS.filter(m => !m.kinds || m.kinds.includes(kind));
+      const mut = eligible[rand(eligible.length)];
+      tile.dataset.bug = "1"; tile.dataset.report = mut.name; tile.dataset.sev = mut.sev;
+      const s = {};
+      mut.apply(s);
+      /* subtler at higher levels: blend mutation with the wobble */
+      svg.style.transform = (s.transform || "") + ` rotate(${wobble}deg)`;
+      if (s.filter) svg.style.filter = s.filter;
+      if (s.opacity) svg.style.opacity = s.opacity;
+      if (s.clipPath) svg.style.clipPath = s.clipPath;
+    }
+    tile.addEventListener("click", () => onTile(tile));
+    grid.appendChild(tile);
+  }
+  updateHUD();
+}
+
+function toast(html){ $("toast").innerHTML = html; }
+function updateHUD(){
+  $("hud-time").textContent = Math.max(0, Math.ceil(state.time));
+  $("hud-score").textContent = state.score;
+  const mult = comboMultiplier(state.combo);
+  const comboEl = $("hud-combo");
+  comboEl.textContent = "×" + mult + (state.combo > 1 ? ` (${state.combo})` : "");
+  comboEl.classList.toggle("combo-hot", mult >= 3);
+  $("hud-level").textContent = state.level;
+  $("hud-bugs").textContent = `${state.found}/${state.totalBugs}`;
+  $("stat-time").classList.toggle("warn", state.time <= 10 && state.playing);
+  const bar = $("timerbar");
+  bar.style.width = Math.max(0, Math.min(100, state.time / 60 * 100)) + "%";
+  bar.classList.toggle("low", state.time <= 10);
+}
+
+function onTile(tile){
+  if (!state.playing || state.transitioning || tile.classList.contains("found")) return;
+  if (state.time <= 0){ endGame(); return; }
+  state.clicks++;
+  if (tile.dataset.bug){
+    state.hits++; state.found++;
+    const sev = Number(tile.dataset.sev);
+    const pts = bugScore(sev, state.combo + 1);
+    state.score += pts; state.combo++;
+    tile.classList.add("found");
+    const r = tile.getBoundingClientRect(), stage = $("stage").getBoundingClientRect();
+    const tag = document.createElement("div");
+    tag.className = "float-score"; tag.textContent = "+" + pts;
+    tag.style.left = (r.left - stage.left + r.width / 2 - 24) + "px";
+    tag.style.top = (r.top - stage.top + 6) + "px";
+    $("stage").appendChild(tag); setTimeout(() => tag.remove(), 950);
+    const s = SEVERITY[sev];
+    toast(`<span class="sev sev-${s.tag.toLowerCase()}">${s.tag} · ${s.label}</span> <b>Bug filed:</b> ${tile.dataset.report} <b>+${pts}</b>`);
+    beep(660 + state.combo * 40, 0.1); setTimeout(() => beep(990 + state.combo * 40, 0.12), 70);
+    if (state.found >= state.totalBugs){
+      state.time += 5; state.level++;
+      toast(`<b>Level cleared!</b> +5 seconds. Level ${state.level} — bugs get sneakier…`);
+      beep(880, .12, "triangle", .07); setTimeout(() => beep(1320, .16, "triangle", .07), 110);
+      state.transitioning = true;
+      const gen = state.generation;
+      setTimeout(() => { if (gen === state.generation && state.playing){ state.transitioning = false; buildLevel(); } }, 650);
+    }
+  } else {
+    state.combo = 0; state.time -= 3;
+    tile.classList.remove("miss"); void tile.offsetWidth; tile.classList.add("miss");
+    toast(`<b>Not a bug.</b> That one is working as designed. <b>−3s</b>`);
+    beep(160, 0.16, "sawtooth", 0.045);
+    if (state.time <= 0) endGame();
+  }
+  updateHUD();
+}
+
+function startGame(){
+  clearInterval(state.timer);
+  state.generation++; state.transitioning = false;
+  Object.assign(state, { playing:true, time:60, score:0, combo:0, level:1,
+                         found:0, clicks:0, hits:0, saved:false });
+  $("overlay-start").hidden = true; $("overlay-end").hidden = true;
+  $("btn-start").textContent = "↻ Restart shift";
+  $("btn-hint").disabled = false;
+  buildLevel();
+  toast("<b>Shift started.</b> Find the anomalies — the build ships in 60 seconds!");
+  let last = performance.now();
+  state.timer = setInterval(() => {
+    const now = performance.now();
+    state.time -= (now - last) / 1000; last = now;
+    if (state.time <= 0){ state.time = 0; updateHUD(); endGame(); return; }
+    updateHUD();
+  }, 100);
+}
+
+function endGame(){
+  if (!state.playing) return;
+  state.playing = false; state.transitioning = false; state.generation++; clearInterval(state.timer);
+  $("btn-hint").disabled = true;
+  const accuracy = state.clicks ? state.hits / state.clicks : 0;
+  const { grade, verdict } = gradeFor(state.score, accuracy);
+  $("end-grade").textContent = grade;
+  $("end-verdict").textContent = verdict;
+  $("end-score").textContent = state.score + " pts";
+  $("end-summary").textContent =
+    `${state.hits} bugs filed · ${Math.round(accuracy * 100)}% accuracy · reached level ${state.level}. ` +
+    (grade === "S" || grade === "A" ? "The booth is impressed." : "Queue up and run it back?");
+  $("player-name").value = "";
+  renderLeaderboard(null);
+  $("overlay-end").hidden = false;
+  beep(523, .14, "triangle", .07); setTimeout(() => beep(784, .2, "triangle", .07), 140);
+}
+
+/* Local leaderboard — booth-ready, no Wi-Fi required */
+const LB_KEY = "bughunt-leaderboard-v1";
+function loadLB(){ try{ return JSON.parse(localStorage.getItem(LB_KEY)) || []; }catch(e){ return []; } }
+function esc(t){ return String(t).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function renderLeaderboard(highlight){
+  const list = $("lb-list"); const rows = loadLB().slice(0, 5);
+  list.innerHTML = rows.length
+    ? rows.map((r, i) => `<li class="${highlight === r.id ? "me" : ""}"><span>${i + 1}. ${esc(r.name)}</span><span>${r.score} pts · ${esc(r.grade)}</span></li>`).join("")
+    : "<li><span>No scores yet — be the first tester.</span><span></span></li>";
+}
+$("btn-save").addEventListener("click", () => {
+  if (state.saved) return;
+  const name = ($("player-name").value.trim() || "QA").toUpperCase().slice(0, 10);
+  const accuracy = state.clicks ? state.hits / state.clicks : 0;
+  const entry = { id: Date.now(), name, score: state.score, grade: gradeFor(state.score, accuracy).grade };
+  const rows = loadLB(); rows.push(entry);
+  rows.sort((a, b) => b.score - a.score);
+  try{ localStorage.setItem(LB_KEY, JSON.stringify(rows.slice(0, 20))); }
+  catch(e){ toast("<b>Save failed.</b> Storage is unavailable — your score was not saved. Try again."); return; }
+  state.saved = true; renderLeaderboard(entry.id);
+});
+
+$("btn-start").addEventListener("click", startGame);
+$("btn-start2").addEventListener("click", startGame);
+$("btn-again").addEventListener("click", startGame);
+$("btn-hint").addEventListener("click", () => {
+  if (!state.playing) return;
+  const remaining = [...document.querySelectorAll('.tile[data-bug="1"]:not(.found)')];
+  if (!remaining.length) return;
+  state.score = Math.max(0, state.score - 50);
+  const t = remaining[rand(remaining.length)];
+  t.classList.remove("hint"); void t.offsetWidth; t.classList.add("hint");
+  toast("<b>Hint used.</b> A senior tester is pointing at something… <b>−50 pts</b>");
+  beep(440, .1, "sine", .06); updateHUD();
+});
+$("btn-sound").addEventListener("click", e => {
+  state.sound = !state.sound;
+  e.currentTarget.textContent = "Sound: " + (state.sound ? "on" : "off");
+  e.currentTarget.setAttribute("aria-pressed", String(state.sound));
+});
+document.addEventListener("keydown", e => {
+  if ((e.key === "Enter" || e.key === " ") && !$("overlay-start").hidden){ e.preventDefault(); startGame(); }
+});
+buildLevel(); /* preview scene behind the start card */
+updateHUD();
+</script>
+</body>
+</html>
